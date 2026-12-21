@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AttendanceRecord",
+  "type": "object",
+  "required": [
+    "attendance_id",
+    "student_id",
+    "attendance_date",
+    "status",
+    "data_origin"
+  ],
+  "properties": {
+    "attendance_id": {
+      "type": "string"
+    },
+    "student_id": {
+      "type": "string"
+    },
+    "attendance_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "status": {
+      "enum": [
+        "PRESENT",
+        "ABSENT",
+        "LATE"
+      ]
+    },
+    "minutes_late": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "data_origin": {
+      "const": "SYNTHETIC"
+    }
+  }
+}

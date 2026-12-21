@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ExamRecord",
+  "type": "object",
+  "required": [
+    "exam_record_id",
+    "student_id",
+    "academic_year",
+    "term",
+    "subject",
+    "marks_obtained",
+    "marks_max"
+  ],
+  "properties": {
+    "exam_record_id": {
+      "type": "string"
+    },
+    "student_id": {
+      "type": "string"
+    },
+    "academic_year": {
+      "type": "integer"
+    },
+    "term": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "subject": {
+      "type": "string"
+    },
+    "marks_obtained": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "marks_max": {
+      "type": "integer",
+      "const": 100
+    }
+  }
+}

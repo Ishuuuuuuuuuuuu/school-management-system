@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Student",
+  "type": "object",
+  "required": [
+    "student_id",
+    "school_id",
+    "grade_level",
+    "section",
+    "age_years",
+    "data_origin"
+  ],
+  "properties": {
+    "student_id": {
+      "type": "string"
+    },
+    "school_id": {
+      "type": "string"
+    },
+    "grade_level": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12
+    },
+    "section": {
+      "type": "string"
+    },
+    "gender": {
+      "type": "string"
+    },
+    "age_years": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 20
+    },
+    "admission_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "admission_academic_year": {
+      "type": "integer"
+    },
+    "socioeconomic_band": {
+      "type": "string"
+    },
+    "transport_mode": {
+      "type": "string"
+    },
+    "distance_to_school_km": {
+      "type": "number",
+      "minimum": 0
+    },
+    "prior_year_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "support_index": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "fee_delay_count_prior_year": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "data_origin": {
+      "const": "SYNTHETIC"
+    }
+  }
+}

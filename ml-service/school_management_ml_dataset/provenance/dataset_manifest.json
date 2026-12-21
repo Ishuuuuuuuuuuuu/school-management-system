@@ -1,0 +1,24 @@
+{
+  "package_name": "School Management System ML Dataset Pack",
+  "version": "1.0.0",
+  "generated_date": "2026-12-21",
+  "random_seed": 20261221,
+  "synthetic_student_population": 50000,
+  "synthetic_only_warning": "All records in data/synthetic and data/training_ready are fictional. They are not real school records and must not be used to claim real-world model performance.",
+  "tables": {
+    "students": 50000,
+    "attendance_daily": 1500000,
+    "examinations": 750000,
+    "enrollment_history": 540,
+    "dropout_outcomes": 50000,
+    "interventions": 13718
+  },
+  "synthetic_dropout_prevalence": 0.09444,
+  "attendance_window_days": 30,
+  "notes": [
+    "Synthetic data is designed for pipeline development and software testing, not external validity.",
+    "Public Kaggle datasets are referenced but not redistributed in this package.",
+    "Do not join public datasets to synthetic student records by row order or fabricated IDs.",
+    "Use source-specific training/evaluation runs unless a documented harmonization and cohort mapping strategy exists."
+  ]
+}

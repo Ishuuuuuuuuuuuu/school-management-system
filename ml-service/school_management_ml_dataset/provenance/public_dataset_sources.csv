@@ -1,0 +1,7 @@
+dataset,provider,url,intended_use,limitations
+Predict Students' Dropout and Academic Success,Kaggle competition,https://www.kaggle.com/competitions/playground-series-s4e6/data,External benchmark for dropout/academic outcome classification,Higher-education context; verify competition terms; not K-12 daily attendance
+Predict Students' Dropout and Academic Success (original),UCI Machine Learning Repository,https://archive.ics.uci.edu/dataset/697/predict+students+dropout+and+academic+success,Original research dataset and documentation,Check license and original cohort context
+Student Performance (UCI),UCI Machine Learning Repository,https://archive.ics.uci.edu/dataset/320/student+performance,Academic grade prediction and EDA,Small dataset; no full attendance time series or intervention outcomes
+Kaggle student performance + attendance search,Kaggle search,https://www.kaggle.com/datasets?search=student+performance+attendance,Discover candidate attendance/performance datasets,"Each uploader's provenance, license and schema must be checked"
+Kaggle school enrollment time series search,Kaggle search,https://www.kaggle.com/datasets?search=school+enrollment+time+series,Discover multi-year enrollment forecasting data,Verify time coverage and count definitions
+Kaggle education intervention outcomes search,Kaggle search,https://www.kaggle.com/datasets?search=education+intervention+student+outcomes,Exploratory intervention research candidates,Observational data does not prove causal effectiveness

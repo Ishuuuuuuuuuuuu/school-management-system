@@ -1,0 +1,11 @@
+file,column,type,definition,caveat
+students.csv,student_id,string,Primary synthetic student key,Never use as model feature
+students.csv,school_id,string,Synthetic school identifier,Grouping/holdout only
+students.csv,grade_level,integer,Grade 1–12,Validate age-grade plausibility
+students.csv,prior_year_score,float,Prior-year score 0–100,Synthetic feature
+attendance_daily.csv,attendance_date,date,Synthetic school-day date,Chronological ordering
+attendance_daily.csv,status,enum,PRESENT/ABSENT/LATE,Outcome for attendance model
+examinations.csv,marks_obtained,float,Exam score 0–100,Regression target in performance task
+enrollment_history.csv,enrolled_students,integer,School-grade-year enrollment count,Forecast target
+dropout_outcomes.csv,dropout_within_90d,binary,Synthetic 90-day dropout-like label,Not real-world verified label
+interventions.csv,outcome_status,enum,Synthetic intervention follow-up status,Not causal evidence
