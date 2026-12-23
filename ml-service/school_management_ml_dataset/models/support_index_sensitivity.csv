@@ -1,0 +1,5 @@
+feature_set,class_weight,pr_auc,roc_auc,precision,recall,f1
+Set_C_with_support,balanced,0.1866,0.6819,0.1523,0.6348,0.2456
+Set_C_with_support,unweighted,0.1862,0.6816,0.28,0.0006,0.0012
+Set_C_without_support,balanced,0.1827,0.6759,0.1498,0.6301,0.242
+Set_C_without_support,unweighted,0.1823,0.6755,0.0,0.0,0.0

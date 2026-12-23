@@ -1,0 +1,7 @@
+,,precision,precision,recall,recall,f1,f1,pr_auc,pr_auc,roc_auc,roc_auc
+,,mean,std,mean,std,mean,std,mean,std,mean,std
+feature_set,class_weight,,,,,,,,,,
+Set_C_with_support,balanced,0.1523,0.007,0.6348,0.013,0.2456,0.0099,0.1866,0.0141,0.6819,0.0052
+Set_C_with_support,unweighted,0.28,0.4382,0.0006,0.0009,0.0012,0.0018,0.1862,0.0141,0.6816,0.005
+Set_C_without_support,balanced,0.1498,0.0077,0.6301,0.0173,0.242,0.0112,0.1827,0.0144,0.6759,0.0084
+Set_C_without_support,unweighted,0.0,0.0,0.0,0.0,0.0,0.0,0.1823,0.0142,0.6755,0.0078

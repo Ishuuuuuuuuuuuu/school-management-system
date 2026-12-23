@@ -97,90 +97,162 @@ def run_dropout():
     y = df[TARGET]
     groups = df["school_id"]
 
-        logo = LeaveOneGroupOut()
+
+    logo = LeaveOneGroupOut()
 
     experiment_settings = {
         "balanced": "balanced",
         "unweighted": None,
     }
 
+    thresholds = [0.20, 0.30, 0.40, 0.50, 0.60]
+
     all_results = []
-    
+    threshold_results = []
+
     print("DROPOUT SYNTHETIC-LABEL CLASSIFICATION")
     print("=" * 55)
     print("Total records:", len(df))
     print("Features:", FEATURES)
     print("Schools:", sorted(groups.unique()))
 
-    for fold, (train_idx, test_idx) in enumerate(
-        logo.split(X, y, groups), start=1
-    ):
-        X_train = X.iloc[train_idx]
-        X_test = X.iloc[test_idx]
+    for experiment_name, class_weight in experiment_settings.items():
 
-        y_train = y.iloc[train_idx]
-        y_test = y.iloc[test_idx]
+        print(f"\n{'=' * 55}")
+        print(f"EXPERIMENT: {experiment_name.upper()}")
+        print(f"{'=' * 55}")
 
-        test_school = groups.iloc[test_idx].iloc[0]
+        fold_results = []
 
-        model = build_model()
-        model.fit(X_train, y_train)
+        for fold, (train_idx, test_idx) in enumerate(
+            logo.split(X, y, groups), start=1
+        ):
+            X_train = X.iloc[train_idx]
+            X_test = X.iloc[test_idx]
 
-        predictions = model.predict(X_test)
-        probabilities = model.predict_proba(X_test)[:, 1]
+            y_train = y.iloc[train_idx]
+            y_test = y.iloc[test_idx]
 
-        pr_auc = average_precision_score(y_test, probabilities)
-        roc_auc = roc_auc_score(y_test, probabilities)
+            test_school = groups.iloc[test_idx].iloc[0]
 
-        fold_results.append(
-            {
-                "school": test_school,
-                "precision": precision_score(
-                    y_test, predictions, zero_division=0
-                ),
-                "recall": recall_score(
-                    y_test, predictions, zero_division=0
-                ),
-                "f1": f1_score(
-                    y_test, predictions, zero_division=0
-                ),
-                "pr_auc": pr_auc,
-                "roc_auc": roc_auc,
-            }
-        )
+            model = build_model(class_weight=class_weight)
+            model.fit(X_train, y_train)
 
-        print(f"\nFOLD {fold}: TEST SCHOOL {test_school}")
-        print("-" * 55)
+            predictions = model.predict(X_test)
+            probabilities = model.predict_proba(X_test)[:, 1]
 
-        print(
-            classification_report(
-                y_test,
-                predictions,
-                labels=[0, 1],
-                zero_division=0,
+            # Threshold analysis for the balanced model
+            if experiment_name == "balanced":
+                for threshold in thresholds:
+                    threshold_predictions = (
+                        probabilities >= threshold
+                    ).astype(int)
+
+                    threshold_results.append(
+                        {
+                            "threshold": threshold,
+                            "school": test_school,
+                            "precision": precision_score(
+                                y_test,
+                                threshold_predictions,
+                                zero_division=0,
+                            ),
+                            "recall": recall_score(
+                                y_test,
+                                threshold_predictions,
+                                zero_division=0,
+                            ),
+                            "f1": f1_score(
+                                y_test,
+                                threshold_predictions,
+                                zero_division=0,
+                            ),
+                            "false_positives": int(
+                                (
+                                    (y_test == 0)
+                                    & (threshold_predictions == 1)
+                                ).sum()
+                            ),
+                            "true_positives": int(
+                                (
+                                    (y_test == 1)
+                                    & (threshold_predictions == 1)
+                                ).sum()
+                            ),
+                            "false_negatives": int(
+                                (
+                                    (y_test == 1)
+                                    & (threshold_predictions == 0)
+                                ).sum()
+                            ),
+                        }
+                    )
+
+            pr_auc = average_precision_score(y_test, probabilities)
+            roc_auc = roc_auc_score(y_test, probabilities)
+
+            fold_results.append(
+                {
+                    "experiment": experiment_name,
+                    "school": test_school,
+                    "precision": precision_score(
+                        y_test, predictions, zero_division=0
+                    ),
+                    "recall": recall_score(
+                        y_test, predictions, zero_division=0
+                    ),
+                    "f1": f1_score(
+                        y_test, predictions, zero_division=0
+                    ),
+                    "pr_auc": pr_auc,
+                    "roc_auc": roc_auc,
+                }
             )
-        )
 
-        print("Confusion matrix:")
-        print(confusion_matrix(y_test, predictions, labels=[0, 1]))
-        print("PR-AUC:", round(pr_auc, 4))
-        print("ROC-AUC:", round(roc_auc, 4))
+            print(f"\nFOLD {fold}: TEST SCHOOL {test_school}")
+            print("Confusion matrix:")
+            print(confusion_matrix(y_test, predictions, labels=[0, 1]))
+            print("PR-AUC:", round(pr_auc, 4))
+            print("ROC-AUC:", round(roc_auc, 4))
 
-    results = pd.DataFrame(fold_results)
+        all_results.extend(fold_results)
+
+    results = pd.DataFrame(all_results)
 
     results.to_csv(
-        MODELS / "dropout_school_holdout_results.csv",
+        MODELS / "dropout_comparison_results.csv",
+        index=False,
+    )
+    threshold_df = pd.DataFrame(threshold_results)
+
+    threshold_df.to_csv(
+        MODELS / "dropout_threshold_results.csv",
         index=False,
     )
 
+    print("\nTHRESHOLD ANALYSIS — BALANCED MODEL")
+    print("=" * 55)
+
+    threshold_summary = threshold_df.groupby("threshold")[
+        [
+            "precision",
+            "recall",
+            "f1",
+            "false_positives",
+            "true_positives",
+            "false_negatives",
+        ]
+    ].mean()
+
+    print(threshold_summary.round(4))
     print("\nMEAN METRICS ACROSS FIVE SCHOOLS")
     print("=" * 55)
 
-    print(
-        results[
-            ["precision", "recall", "f1", "pr_auc", "roc_auc"]
-        ].mean().round(4)
-    )
+    summary = results.groupby("experiment")[
+        ["precision", "recall", "f1", "pr_auc", "roc_auc"]
+    ].mean()
+
+    print(summary.round(4))
 
     print("\nSCHOOL-WISE RESULTS")
     print(results.round(4).to_string(index=False))
