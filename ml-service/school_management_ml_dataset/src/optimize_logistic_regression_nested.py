@@ -103,7 +103,7 @@ def load_data():
 # 3. BUILD MODEL PIPELINE
 # ==================================================
 
-def build_model(features, c_value, class_weight):
+def build_model(features, alpha, class_weight):
 
     numeric = [
         feature for feature in features
@@ -135,7 +135,6 @@ def build_model(features, c_value, class_weight):
         (
             "classifier",
             LogisticRegression(
-                LogisticRegression(
                 alpha=alpha,
                 class_weight=class_weight,
                 max_iter=2000,
@@ -157,7 +156,7 @@ def select_best_parameters(training_data, features):
 
     for weight_name, class_weight in CLASS_WEIGHTS.items():
 
-        for c_value in C_VALUES:
+        for alpha in ALPHA_VALUES:
 
             fold_scores = []
 
@@ -172,7 +171,7 @@ def select_best_parameters(training_data, features):
 
                 model = build_model(
                     features,
-                    c_value,
+                    alpha,
                     class_weight,
                 )
 
@@ -194,7 +193,7 @@ def select_best_parameters(training_data, features):
 
             candidates.append({
                 "class_weight": weight_name,
-                "C": c_value,
+                "alpha": alpha,
                 "mean_inner_pr_auc": sum(fold_scores) / len(fold_scores),
                 "std_inner_pr_auc": pd.Series(fold_scores).std(),
             })
