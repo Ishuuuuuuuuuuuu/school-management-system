@@ -1,6 +1,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from sklearn.compose import ColumnTransformer
@@ -45,14 +46,12 @@ CATEGORICAL_FEATURES = [
     "transport_mode",
 ]
 
-# Set C with support_index
 FEATURE_SETS = {
     "Set_C_with_support": {
         "numeric": NUMERIC_FEATURES.copy(),
         "categorical": CATEGORICAL_FEATURES.copy(),
     },
 
-    # Set C without support_index
     "Set_C_without_support": {
         "numeric": [
             feature
@@ -69,12 +68,23 @@ CLASS_WEIGHTS = {
 }
 
 # alpha = 1 / C
-# These values correspond to the original C values:
-# C = [0.01, 0.1, 1, 10, 100]
-ALPHA_VALUES = [0.001, 0.01, 0.1, 1, 10, 100, 1000, 10000]
+ALPHA_VALUES = [
+    0.001,
+    0.01,
+    0.1,
+    1,
+    10,
+    100,
+    1000,
+    10000,
+]
 
-# Keep the outer evaluation threshold fixed.
-FIXED_THRESHOLD = 0.50
+# Thresholds are selected using inner OOF predictions only.
+THRESHOLD_VALUES = np.arange(
+    0.05,
+    0.951,
+    0.01,
+)
 
 RANDOM_STATE = 42
 
@@ -101,28 +111,27 @@ def load_data():
         )
 
     if data[TARGET].isna().any():
-        raise ValueError(
-            "Missing target values."
-        )
+        raise ValueError("Missing target values.")
 
     if data["school_id"].isna().any():
+        raise ValueError("Missing school IDs.")
+
+    if data["school_id"].nunique() < 3:
         raise ValueError(
-            "Missing school IDs."
+            "At least three schools are required "
+            "for nested Leave-One-Group-Out validation."
         )
 
-    if data["school_id"].nunique() < 2:
+    if set(data[TARGET].unique()) != {0, 1}:
         raise ValueError(
-            "At least two schools are required."
+            "Target must contain both classes: 0 and 1."
         )
 
     print("\nDATASET INFORMATION")
     print("-" * 55)
     print("Records:", len(data))
     print("Schools:", data["school_id"].nunique())
-    print(
-        "Positive rate:",
-        round(data[TARGET].mean(), 4)
-    )
+    print("Positive rate:", round(data[TARGET].mean(), 4))
 
     print("\nSCHOOL DISTRIBUTION")
     print(data["school_id"].value_counts().sort_index())
@@ -200,7 +209,110 @@ def build_model(features, alpha, class_weight):
 
 
 # ==================================================
-# 5. INNER LOOP: SELECT HYPERPARAMETERS
+# 5. GENERATE INNER OOF PREDICTIONS
+# ==================================================
+
+def generate_inner_oof_predictions(
+    training_data,
+    features,
+    alpha,
+    class_weight,
+    inner_splits,
+):
+
+    feature_columns = get_feature_columns(features)
+
+    oof_actual = []
+    oof_probabilities = []
+
+    for inner_train, inner_valid in inner_splits:
+
+        train_part = training_data.iloc[inner_train]
+        valid_part = training_data.iloc[inner_valid]
+
+        model = build_model(
+            features,
+            alpha,
+            class_weight,
+        )
+
+        model.fit(
+            train_part[feature_columns],
+            train_part[TARGET],
+        )
+
+        probabilities = model.predict_proba(
+            valid_part[feature_columns]
+        )[:, 1]
+
+        oof_actual.extend(
+            valid_part[TARGET].tolist()
+        )
+
+        oof_probabilities.extend(
+            probabilities.tolist()
+        )
+
+    return (
+        np.asarray(oof_actual),
+        np.asarray(oof_probabilities),
+    )
+
+
+# ==================================================
+# 6. SELECT THRESHOLD USING INNER OOF PREDICTIONS
+# ==================================================
+
+def select_threshold(y_true, probabilities):
+
+    threshold_results = []
+
+    for threshold in THRESHOLD_VALUES:
+
+        predictions = (
+            probabilities >= threshold
+        ).astype(int)
+
+        score = f1_score(
+            y_true,
+            predictions,
+            zero_division=0,
+        )
+
+        precision = precision_score(
+            y_true,
+            predictions,
+            zero_division=0,
+        )
+
+        recall = recall_score(
+            y_true,
+            predictions,
+            zero_division=0,
+        )
+
+        threshold_results.append({
+            "threshold": float(threshold),
+            "inner_f1": score,
+            "inner_precision": precision,
+            "inner_recall": recall,
+        })
+
+    threshold_table = pd.DataFrame(threshold_results)
+
+    # Highest F1 wins.
+    # If F1 ties, prefer the higher threshold.
+
+    best = threshold_table.sort_values(
+        ["inner_f1", "threshold"],
+        ascending=[False, False],
+    ).iloc[0]
+
+    return best, threshold_table
+
+
+# ==================================================
+# 7. INNER LOOP: SELECT HYPERPARAMETERS
 # ==================================================
 
 def select_best_parameters(training_data, features):
@@ -209,9 +321,6 @@ def select_best_parameters(training_data, features):
 
     feature_columns = get_feature_columns(features)
 
-    # Prepare the inner folds once.
-    # This avoids repeatedly sorting school IDs
-    # for every hyperparameter combination.
     inner_splits = list(
         inner_cv.split(
             training_data[feature_columns],
@@ -238,13 +347,22 @@ def select_best_parameters(training_data, features):
 
             for inner_train, inner_valid in inner_splits:
 
-                train_part = training_data.iloc[
-                    inner_train
-                ]
+                train_part = training_data.iloc[inner_train]
+                valid_part = training_data.iloc[inner_valid]
 
-                valid_part = training_data.iloc[
-                    inner_valid
-                ]
+                if train_part[TARGET].nunique() < 2:
+                    raise ValueError(
+                        "An inner training fold contains "
+                        "only one target class."
+                    )
+
+                if valid_part[TARGET].nunique() < 2:
+                    raise ValueError(
+                        "An inner validation fold contains "
+                        "only one target class. "
+                        "Average precision cannot be "
+                        "interpreted normally for this fold."
+                    )
 
                 model = build_model(
                     features,
@@ -268,15 +386,15 @@ def select_best_parameters(training_data, features):
 
                 fold_scores.append(score)
 
-            mean_score = sum(fold_scores) / len(fold_scores)
+            mean_score = float(np.mean(fold_scores))
 
             candidates.append({
                 "class_weight": weight_name,
                 "alpha": alpha,
                 "mean_inner_pr_auc": mean_score,
-                "std_inner_pr_auc": pd.Series(
-                    fold_scores
-                ).std(),
+                "std_inner_pr_auc": float(
+                    np.std(fold_scores, ddof=1)
+                ),
             })
 
             print(
@@ -284,28 +402,58 @@ def select_best_parameters(training_data, features):
                 f"{candidate_number}/{total_candidates} | "
                 f"Weight={weight_name} | "
                 f"Alpha={alpha} | "
-                f"Mean inner PR-AUC={mean_score:.4f}",
+                f"Mean inner PR-AUC={mean_score:.5f}",
                 flush=True,
             )
 
     candidate_table = pd.DataFrame(candidates)
 
-    # Select using inner validation PR-AUC only.
-    #
-    # If PR-AUC ties, prefer larger alpha.
-    # This preserves the original C-ascending
-    # tie-break because alpha = 1 / C.
+    # Hyperparameters are selected using inner PR-AUC.
+    # If scores tie, prefer larger alpha.
 
     best = candidate_table.sort_values(
         ["mean_inner_pr_auc", "alpha"],
         ascending=[False, False],
     ).iloc[0]
 
-    return best, candidate_table
+    selected_weight = best["class_weight"]
+    selected_alpha = float(best["alpha"])
+
+    selected_class_weight = CLASS_WEIGHTS[
+        selected_weight
+    ]
+
+    # Generate inner OOF probabilities using the
+    # selected hyperparameters.
+    #
+    # These predictions are used only for threshold
+    # selection. No outer test records are involved.
+
+    y_inner, inner_probabilities = (
+        generate_inner_oof_predictions(
+            training_data,
+            features,
+            selected_alpha,
+            selected_class_weight,
+            inner_splits,
+        )
+    )
+
+    best_threshold, threshold_table = select_threshold(
+        y_inner,
+        inner_probabilities,
+    )
+
+    return (
+        best,
+        candidate_table,
+        best_threshold,
+        threshold_table,
+    )
 
 
 # ==================================================
-# 6. OUTER LOOP: UNSEEN SCHOOL EVALUATION
+# 8. OUTER LOOP: UNSEEN SCHOOL EVALUATION
 # ==================================================
 
 def run_nested_experiment(data):
@@ -314,6 +462,7 @@ def run_nested_experiment(data):
 
     results = []
     selections = []
+    threshold_selections = []
 
     total_runs = (
         len(FEATURE_SETS)
@@ -361,20 +510,34 @@ def run_nested_experiment(data):
                 flush=True,
             )
 
-            # Select parameters using training schools only.
-            best, candidate_table = select_best_parameters(
+            # --------------------------------------
+            # Inner hyperparameter and threshold selection
+            # --------------------------------------
+
+            (
+                best,
+                candidate_table,
+                best_threshold,
+                threshold_table,
+            ) = select_best_parameters(
                 training_data,
                 features,
             )
 
             selected_weight = best["class_weight"]
             selected_alpha = float(best["alpha"])
+            selected_threshold = float(
+                best_threshold["threshold"]
+            )
 
             class_weight_value = CLASS_WEIGHTS[
                 selected_weight
             ]
 
-            # Train final model using all outer-training schools.
+            # --------------------------------------
+            # Train on all outer-training schools
+            # --------------------------------------
+
             final_model = build_model(
                 features,
                 selected_alpha,
@@ -386,20 +549,31 @@ def run_nested_experiment(data):
                 training_data[TARGET],
             )
 
-            # Evaluate on the untouched outer test school.
+            # --------------------------------------
+            # Evaluate on untouched outer test school
+            # --------------------------------------
+
             probabilities = final_model.predict_proba(
                 test_data[feature_columns]
             )[:, 1]
 
             predictions = (
-                probabilities >= FIXED_THRESHOLD
+                probabilities >= selected_threshold
             ).astype(int)
 
             y_test = test_data[TARGET]
 
+            if y_test.nunique() < 2:
+                raise ValueError(
+                    f"{held_out_school} has only one "
+                    "target class. ROC-AUC cannot be "
+                    "calculated for this school."
+                )
+
             result = {
                 "feature_set": feature_name,
                 "held_out_school": held_out_school,
+
                 "selected_class_weight": selected_weight,
                 "selected_alpha": selected_alpha,
 
@@ -407,7 +581,19 @@ def run_nested_experiment(data):
                     best["mean_inner_pr_auc"]
                 ),
 
-                "threshold": FIXED_THRESHOLD,
+                "selected_threshold": selected_threshold,
+
+                "inner_threshold_f1": float(
+                    best_threshold["inner_f1"]
+                ),
+
+                "inner_threshold_precision": float(
+                    best_threshold["inner_precision"]
+                ),
+
+                "inner_threshold_recall": float(
+                    best_threshold["inner_recall"]
+                ),
 
                 "precision": precision_score(
                     y_test,
@@ -442,16 +628,31 @@ def run_nested_experiment(data):
 
             results.append(result)
 
+            # Save hyperparameter candidate scores.
             candidate_table["feature_set"] = feature_name
             candidate_table["held_out_school"] = held_out_school
+            candidate_table["selected_threshold"] = (
+                selected_threshold
+            )
 
             selections.append(candidate_table)
 
+            # Save every threshold's inner OOF performance.
+            threshold_table["feature_set"] = feature_name
+            threshold_table["held_out_school"] = held_out_school
+            threshold_table["selected_threshold"] = (
+                selected_threshold
+            )
+
+            threshold_selections.append(threshold_table)
+
             print(
-                f"Completed outer fold {counter}/{total_runs} | "
-                f"Test school={held_out_school} | "
+                f"Completed outer fold "
+                f"{counter}/{total_runs} | "
+                f"School={held_out_school} | "
                 f"Weight={selected_weight} | "
                 f"Alpha={selected_alpha} | "
+                f"Threshold={selected_threshold:.2f} | "
                 f"PR-AUC={result['pr_auc']:.4f} | "
                 f"ROC-AUC={result['roc_auc']:.4f} | "
                 f"F1={result['f1']:.4f}",
@@ -461,14 +662,19 @@ def run_nested_experiment(data):
     return (
         pd.DataFrame(results),
         pd.concat(selections, ignore_index=True),
+        pd.concat(threshold_selections, ignore_index=True),
     )
 
 
 # ==================================================
-# 7. SAVE RESULTS
+# 9. SAVE RESULTS
 # ==================================================
 
-def save_results(results, selections):
+def save_results(
+    results,
+    selections,
+    threshold_selections,
+):
 
     MODELS_DIR.mkdir(
         parents=True,
@@ -487,6 +693,10 @@ def save_results(results, selections):
         MODELS_DIR / "nested_logistic_inner_selections.csv"
     )
 
+    threshold_file = (
+        MODELS_DIR / "nested_logistic_threshold_selections.csv"
+    )
+
     results.to_csv(
         results_file,
         index=False,
@@ -497,12 +707,18 @@ def save_results(results, selections):
         index=False,
     )
 
+    threshold_selections.to_csv(
+        threshold_file,
+        index=False,
+    )
+
     metrics = [
         "precision",
         "recall",
         "f1",
         "pr_auc",
         "roc_auc",
+        "selected_threshold",
     ]
 
     summary = (
@@ -522,7 +738,7 @@ def save_results(results, selections):
     print("\nSUMMARY")
     print(summary.to_string())
 
-    print("\nSELECTED PARAMETERS")
+    print("\nSELECTED PARAMETERS AND THRESHOLDS")
 
     print(
         results[
@@ -532,6 +748,8 @@ def save_results(results, selections):
                 "selected_class_weight",
                 "selected_alpha",
                 "inner_selected_pr_auc",
+                "selected_threshold",
+                "inner_threshold_f1",
             ]
         ].to_string(index=False)
     )
@@ -540,23 +758,27 @@ def save_results(results, selections):
     print(results_file)
     print(summary_file)
     print(selection_file)
+    print(threshold_file)
 
 
 # ==================================================
-# 8. MAIN
+# 10. MAIN
 # ==================================================
 
 if __name__ == "__main__":
 
     dataset = load_data()
 
-    results, selections = run_nested_experiment(
-        dataset
-    )
+    (
+        results,
+        selections,
+        threshold_selections,
+    ) = run_nested_experiment(dataset)
 
     save_results(
         results,
         selections,
+        threshold_selections,
     )
 
     print("\nExperiment completed successfully.")
@@ -566,5 +788,6 @@ if __name__ == "__main__":
     print("- The prediction cutoff is a working assumption.")
     print("- The 90-day target horizon is not independently verified.")
     print("- support_index temporal availability is unverified.")
-    print("- Threshold is fixed at 0.50 in this experiment.")
-    print("- Hyperparameters were selected inside training schools.")
+    print("- Thresholds are selected using inner OOF predictions.")
+    print("- Outer test schools are not used for threshold selection.")
+    print("- Hyperparameters are selected using inner PR-AUC.")
